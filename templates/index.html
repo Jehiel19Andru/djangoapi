@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Random Forest</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js"></script>
+
+    <style>
+        /* Estilos generales */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        /* ⭐⭐ AJUSTE CRÍTICO DE CSS: Contenedor para scroll de imágenes grandes ⭐⭐ */
+        .image-visualization-container {
+            overflow: auto; /* Permite scroll horizontal y vertical */
+            max-height: 85vh; /* Limita la altura del contenedor */
+            min-height: 250px;
+            padding: 1rem;
+            background-color: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.5rem;
+            
+            /* Eliminamos flexbox para que el scroll inicie en el borde izquierdo (posición 0) por defecto */
+            display: block; 
+            /* Las siguientes propiedades de flexbox ya no son necesarias aquí: */
+            /* justify-content: center; */
+            /* align-items: flex-start; */
+        }
+        
+        .image-visualization-container img {
+            width: auto;
+            height: auto;
+            max-width: none; /* **CRUCIAL:** Permite que la imagen sea más ancha que el contenedor y habilita el scroll horizontal */
+            max-height: none; 
+            display: block; 
+            margin: 0; 
+            cursor: zoom-in;
+        }
+        
+        /* Estilo para la tabla de datos (Se mantiene) */
+        .data-table-container {
+            overflow-x: auto;
+            max-height: 400px;
+            font-size: 0.8rem;
+        }
+        .data-table-container table { min-width: 100%; border-collapse: collapse; }
+        .data-table-container th, .data-table-container td {
+            padding: 8px 12px;
+            border: 1px solid #e5e7eb;
+            white-space: nowrap;
+            text-align: right;
+        }
+        .data-table-container th {
+            text-align: left;
+            background-color: #f3f4f6;
+            font-weight: 600;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans leading-normal tracking-normal">
+
+    <div class="container mx-auto p-6 max-w-7xl"> 
+        <h1 class="text-4xl font-bold text-center text-gray-800 mb-8">
+            Visualizador de Random Forest
+        </h1>
+
+        <div class="bg-white p-6 rounded-lg shadow-lg mb-8 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            
+            <div>
+                <label for="percentage_datos" class="block text-sm font-medium text-gray-700 mb-1">
+                    **% Datos a Entrenar (1-100)**
+                </label>
+                <input type="number" id="percentage_datos" value="10" min="1" max="100"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                <p id="error-percentage" class="text-red-500 text-xs mt-1 hidden">Debe ser un valor entre 1 y 100.</p>
+            </div>
+
+            <div>
+                <label for="num_data_view" class="block text-sm font-medium text-gray-700 mb-1">
+                    **Filas de Muestra (1-100)**
+                </label>
+                <input type="number" id="num_data_view" value="10" min="1" max="100"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                <p id="error-rows" class="text-red-500 text-xs mt-1 hidden">Debe ser un valor entre 1 y 100.</p>
+            </div>
+            
+            <button id="train-btn"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg shadow-md transition duration-300 ease-in-out self-center">
+                Entrenar y Visualizar
+            </button>
+
+            <button id="clear-btn"
+                    class="w-full bg-gray-500 hover:bg-gray-600 text-white font-bold py-3 px-6 rounded-lg shadow-md transition duration-300 ease-in-out self-center">
+                Limpiar Campos
+            </button>
+        </div>
+
+        <div id="results-container" class="hidden">
+            
+            <div class="bg-white p-6 rounded-lg shadow-lg mb-8 text-center grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                    <h3 class="text-lg font-semibold text-gray-600">Datos Evaluados</h3>
+                    <p id="result-num-datos" class="text-2xl font-bold text-gray-800">---</p>
+                </div>
+                <div>
+                    <h3 class="text-lg font-semibold text-gray-600">F1 Score (Weighted)</h3>
+                    <p id="f1-score" class="text-2xl font-bold text-blue-600">---</p>
+                </div>
+                <div>
+                    <h3 class="text-lg font-semibold text-gray-600">Accuracy</h3>
+                    <p id="accuracy-score" class="text-2xl font-bold text-green-600">---</p>
+                </div>
+            </div>
+
+            <div class="bg-white p-6 rounded-lg shadow-lg mb-8">
+                <h3 class="text-xl font-semibold text-gray-800 mb-4 text-center">
+                    Muestra del Dataset (Primeras <span id="displayed-data-rows">0</span> Filas)
+                </h3>
+                <div id="data-view-loader" class="flex justify-center items-center h-20 hidden">
+                    <div class="loader"></div>
+                </div>
+                <div id="dataset-view-container" class="data-table-container hidden">
+                    </div>
+            </div>
+
+            <div class="bg-white p-6 rounded-lg shadow-lg mb-8">
+                <h3 class="text-xl font-semibold text-gray-800 mb-4 text-center">
+                    Límite de Decisión (Características `min_flowpktl` vs `flow_fin`)
+                </h3>
+                <div id="boundary-loader" class="flex justify-center items-center h-64 hidden">
+                    <div class="loader"></div>
+                </div>
+                <div class="image-visualization-container">
+                    <img id="boundary-img" src="" alt="Límite de Decisión" class="hidden">
+                </div>
+            </div>
+
+            <div class="bg-white p-6 rounded-lg shadow-lg">
+                <h3 class="text-xl font-semibold text-gray-800 mb-4 text-center">
+                    Visualización del Árbol (Índice <span id="displayed-tree-index">0</span>, Profundidad Máx. 4)
+                </h3>
+                <div id="tree-loader" class="flex justify-center items-center h-64 hidden">
+                    <div class="loader"></div>
+                </div>
+                <div class="image-visualization-container relative" id="tree-container-wrapper"> 
+                    <p id="tree-error-msg" class="absolute inset-0 flex items-center justify-center text-red-600 font-bold bg-red-50/70 hidden text-center p-4 z-20">
+                        Error al cargar el Árbol. Revisa la consola del servidor de Django (Graphviz no instalado/PATH incorrecto).
+                    </p>
+                    <img id="tree-img" src="" alt="Árbol de Decisión" class="hidden">
+                </div>
+            </div>
+            </div>
+        
+        <div id="error-container" class="hidden bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg my-4"></div>
+    </div>
+
+    <script>
+        // --- Lógica del Frontend ---
+
+        function getCookie(name) {
+            let cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                const cookies = document.cookie.split(';');
+                for (let i = 0; i < cookies.length; i++) {
+                    const cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+        const csrftoken = getCookie('csrftoken');
+
+        // Referencias a elementos del DOM
+        const trainBtn = document.getElementById('train-btn');
+        const clearBtn = document.getElementById('clear-btn');
+        const percentageDatosInput = document.getElementById('percentage_datos'); 
+        const numDataViewInput = document.getElementById('num_data_view'); 
+        
+        const errorPercentageEl = document.getElementById('error-percentage');
+        const errorRowsEl = document.getElementById('error-rows');
+
+        const resultsContainer = document.getElementById('results-container');
+        const resultNumDatosEl = document.getElementById('result-num-datos');
+        const f1ScoreEl = document.getElementById('f1-score');
+        const accuracyScoreEl = document.getElementById('accuracy-score'); 
+        const displayedTreeIndexEl = document.getElementById('displayed-tree-index'); 
+        const displayedDataRowsEl = document.getElementById('displayed-data-rows'); 
+        const errorContainer = document.getElementById('error-container');
+
+        const boundaryImg = document.getElementById('boundary-img');
+        const treeImg = document.getElementById('tree-img');
+        const boundaryLoader = document.getElementById('boundary-loader');
+        const treeLoader = document.getElementById('tree-loader');
+        const dataViewLoader = document.getElementById('data-view-loader'); 
+        const datasetViewContainer = document.getElementById('dataset-view-container'); 
+        const treeErrorMsg = document.getElementById('tree-error-msg'); 
+        const treeContainerWrapper = document.getElementById('tree-container-wrapper'); 
+
+
+        const generateDataTable = (data) => {
+            if (!data || data.length === 0) {
+                datasetViewContainer.innerHTML = '<p class="text-center text-gray-500">No hay datos de muestra para visualizar.</p>';
+                return;
+            }
+
+            const columns = Object.keys(data[0]);
+            let tableHTML = '<table><thead><tr>';
+            
+            columns.forEach(col => {
+                const displayCol = col.length > 15 ? col.substring(0, 12) + '...' : col;
+                tableHTML += `<th>${displayCol}</th>`;
+            });
+            tableHTML += '</tr></thead><tbody>';
+
+            data.forEach(row => {
+                tableHTML += '<tr>';
+                columns.forEach(col => {
+                    let value = row[col];
+                    if (typeof value === 'number' && value % 1 !== 0) {
+                        value = value.toFixed(6);
+                    }
+                    tableHTML += `<td>${value}</td>`;
+                });
+                tableHTML += '</tr>';
+            });
+
+            tableHTML += '</tbody></table>';
+            datasetViewContainer.innerHTML = tableHTML;
+            datasetViewContainer.classList.remove('hidden');
+        };
+
+        const initializeZoom = () => {
+            mediumZoom.get('#boundary-img')?.detach();
+            mediumZoom.get('#tree-img')?.detach();
+            
+            mediumZoom('#boundary-img', { margin: 24, background: 'rgb(240, 240, 240)' });
+            mediumZoom('#tree-img', { margin: 24, background: 'rgb(240, 240, 240)' });
+        };
+
+        const validateInputs = () => {
+            let isValid = true;
+            const percentage = parseFloat(percentageDatosInput.value);
+            const numRows = parseFloat(numDataViewInput.value);
+            
+            const validateField = (value, min, max, errorElement) => {
+                if (isNaN(value) || value < min || value > max) {
+                    errorElement.classList.remove('hidden');
+                    return false;
+                } else {
+                    errorElement.classList.add('hidden');
+                    return true;
+                }
+            };
+
+            if (!validateField(percentage, 1, 100, errorPercentageEl)) {
+                isValid = false;
+            }
+            if (!validateField(numRows, 1, 100, errorRowsEl)) {
+                isValid = false;
+            }
+
+            trainBtn.disabled = !isValid;
+            trainBtn.textContent = isValid ? 'Entrenar y Visualizar' : 'Corregir Entradas';
+            return isValid;
+        };
+
+        const clearFields = () => {
+            percentageDatosInput.value = 10;
+            numDataViewInput.value = 10;
+
+            resultsContainer.classList.add('hidden');
+            errorContainer.classList.add('hidden');
+            
+            // Limpiar imágenes
+            boundaryImg.src = '';
+            treeImg.src = '';
+            boundaryImg.classList.add('hidden');
+            treeImg.classList.add('hidden');
+            // ⭐ LÍNEA CORREGIDA: Ocultar el mensaje de error del árbol.
+            treeErrorMsg.classList.add('hidden'); 
+            
+            // Limpiar tabla
+            datasetViewContainer.innerHTML = '';
+            datasetViewContainer.classList.add('hidden');
+
+            resultNumDatosEl.textContent = '---';
+            f1ScoreEl.textContent = '---';
+            accuracyScoreEl.textContent = '---';
+            displayedDataRowsEl.textContent = '0';
+            
+            validateInputs();
+        };
+
+        // Event Listeners para validación en tiempo real
+        percentageDatosInput.addEventListener('input', validateInputs);
+        numDataViewInput.addEventListener('input', validateInputs);
+        clearBtn.addEventListener('click', clearFields);
+        document.addEventListener('DOMContentLoaded', validateInputs);
+
+
+        const setLoading = (isLoading) => {
+            trainBtn.disabled = isLoading;
+            trainBtn.textContent = isLoading ? 'Procesando...' : 'Entrenar y Visualizar';
+            errorContainer.classList.add('hidden');
+            treeErrorMsg.classList.add('hidden'); 
+
+            const toggleLoaders = (show) => {
+                const method = show ? 'remove' : 'add';
+                boundaryLoader.classList[method]('hidden');
+                treeLoader.classList[method]('hidden');
+                dataViewLoader.classList[method]('hidden');
+            };
+
+            if (isLoading) {
+                resultsContainer.classList.remove('hidden'); 
+                resultNumDatosEl.textContent = '...';
+                f1ScoreEl.textContent = '...';
+                accuracyScoreEl.textContent = '...';
+                displayedDataRowsEl.textContent = '...';
+                boundaryImg.classList.add('hidden');
+                treeImg.classList.add('hidden');
+                datasetViewContainer.classList.add('hidden');
+                datasetViewContainer.innerHTML = '';
+                toggleLoaders(true);
+            } else {
+                 toggleLoaders(false); 
+            }
+        };
+
+        // Event Listener para el botón (Lógica de la API)
+        trainBtn.addEventListener('click', async () => {
+            if (!validateInputs()) {
+                return;
+            }
+            setLoading(true);
+
+            const training_percentage = parseInt(percentageDatosInput.value); 
+            const num_data_view = parseInt(numDataViewInput.value); 
+            const tree_index = 0; 
+            // Podrías añadir la profundidad aquí si la haces configurable en el front
+
+            try {
+                const response = await fetch('/api/train/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrftoken
+                    },
+                    body: JSON.stringify({ 
+                        training_percentage: training_percentage,
+                        num_data_view: num_data_view,
+                        tree_index: tree_index 
+                    })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || 'Error en el servidor. Revise los logs.');
+                }
+
+                // 4. Actualizar la UI con los resultados
+                resultNumDatosEl.textContent = `${data.num_datos_usados} (${data.training_percentage}%)`; 
+                f1ScoreEl.textContent = (data.f1_score * 100).toFixed(2) + '%';
+                accuracyScoreEl.textContent = (data.accuracy * 100).toFixed(2) + '%';
+                displayedTreeIndexEl.textContent = data.tree_index || '0';
+
+                // 5. Mostrar la tabla de datos
+                dataViewLoader.classList.add('hidden');
+                displayedDataRowsEl.textContent = data.data_sample.length;
+                generateDataTable(data.data_sample);
+
+                // 6. Cargar imágenes
+                const cacheBuster = `?t=${new Date().getTime()}`;
+                
+                const loadImage = (imgElement, loaderElement, url, type) => {
+                    if (type === 'Árbol de Decisión') {
+                        // Ocultar error al iniciar la carga
+                        treeErrorMsg.classList.add('hidden');
+                    }
+
+                    if (url) {
+                        loaderElement.classList.remove('hidden');
+                        imgElement.src = url + cacheBuster;
+                        imgElement.onload = () => {
+                            loaderElement.classList.add('hidden');
+                            imgElement.classList.remove('hidden');
+                            initializeZoom(); 
+
+                            // Lógica de scroll ajustada: Centrado con corrección para el borde izquierdo
+                            const container = imgElement.closest('.image-visualization-container');
+                            if (container) {
+                                // 1. Scroll Vertical al inicio (arriba)
+                                container.scrollTop = 0; 
+
+                                // 2. Scroll Horizontal (Centrado con un pequeño retraso para asegurar las dimensiones)
+                                if (type === 'Árbol de Decisión') {
+                                    setTimeout(() => {
+                                        // Aseguramos que el scroll inicie en el borde izquierdo (posición 0) primero.
+                                        container.scrollLeft = 0; 
+                                        
+                                        // Luego, aplicamos el centrado deseado con un ligero retraso adicional.
+                                        setTimeout(() => {
+                                            const scrollCenter = (imgElement.scrollWidth / 2) - (container.clientWidth / 2);
+                                            container.scrollLeft = scrollCenter;
+                                        }, 50); // Pequeño retraso extra
+                                    }, 50); 
+                                }
+                            }
+                        };
+                        imgElement.onerror = () => {
+                            loaderElement.classList.add('hidden');
+                            imgElement.classList.add('hidden'); 
+                            errorContainer.textContent = `Error al cargar la imagen de ${type}.`;
+                            errorContainer.classList.remove('hidden');
+                            if (type === 'Árbol de Decisión') {
+                                treeErrorMsg.classList.remove('hidden');
+                            }
+                        };
+                    } else {
+                        loaderElement.classList.add('hidden');
+                        imgElement.classList.add('hidden');
+                        if (type === 'Árbol de Decisión') {
+                             // Mostrar el mensaje de error si la URL es nula/vacía
+                             treeErrorMsg.classList.remove('hidden');
+                        } else {
+                            errorContainer.textContent = `No se pudo generar la imagen de ${type} en el servidor.`;
+                            errorContainer.classList.remove('hidden');
+                        }
+                    }
+                };
+
+                loadImage(boundaryImg, boundaryLoader, data.boundary_image_url, 'Límite de Decisión');
+                loadImage(treeImg, treeLoader, data.tree_image_url, 'Árbol de Decisión');
+
+
+            } catch (error) {
+                console.error('Error:', error);
+                f1ScoreEl.textContent = 'Error';
+                accuracyScoreEl.textContent = 'Error';
+                errorContainer.textContent = `Error: ${error.message}`;
+                errorContainer.classList.remove('hidden');
+                treeImg.classList.add('hidden');
+                // Mostrar el mensaje de error del árbol en caso de error general
+                treeErrorMsg.classList.remove('hidden');
+            } finally {
+                setLoading(false);
+                validateInputs(); 
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+django
+djangorestframework
+pandas
+scikit-learn
+numpy
+matplotlib
+graphviz
+joblib
+gunicorn
