@@ -29,6 +29,5 @@ datasets/TotalFeatures-ISCXFlowMeter.csv
 modelos/
 
 # 🛑 EXCLUSIÓN CRÍTICA DE ARCHIVOS GRANDES Y GENERADOS
-datasets/datasets/TotalFeatures-ISCXFlowMeter.csv
 static/images/*.png
 modelos/*.joblib
