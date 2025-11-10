@@ -28,5 +28,7 @@ datasets/TotalFeatures-ISCXFlowMeter.csv
 # Si tu modelo es grande, es mejor que se guarde después de la compilación.
 modelos/
 
-# Archivos estáticos recolectados (CRÍTICO)
-staticfiles/
+# 🛑 EXCLUSIÓN CRÍTICA DE ARCHIVOS GRANDES Y GENERADOS
+datasets/datasets/TotalFeatures-ISCXFlowMeter.csv
+static/images/*.png
+modelos/*.joblib
